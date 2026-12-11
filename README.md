@@ -1,62 +1,71 @@
 # apple-spyder-go
 
-A lightweight, zero-dependency Go rewrite inspired by [Hackl0us/apple-spyder](https://github.com/Hackl0us/apple-spyder) that monitors Apple Developer Releases (`https://developer.apple.com/news/releases/rss/releases.rss`) and automatically posts rich embeds to a Discord channel using your Discord Bot whenever a new **macOS** version is released.
+A lightweight, zero-dependency Go rewrite inspired by [Hackl0us/apple-spyder](https://github.com/Hackl0us/apple-spyder) that monitors Apple Developer Releases (`https://developer.apple.com/news/releases/rss/releases.rss`) and automatically:
+
+1. **Creates a Wrike task** (optional) with a configurable macOS update confirmation table, 3-business-day due date, and Apple reference links.
+2. **Posts a rich Discord embed** via your existing Discord Bot token (including a direct link to the newly created Wrike task when Wrike is enabled).
 
 ## Features
 
-- **Automatic polling**: Checks Apple's official Developer Releases RSS feed on a configurable interval (default: every `10m`) — no external cron required.
-- **macOS-focused (and extensible)**: Defaults to watching `macOS`, with configurable product filters (`iOS`, `iPadOS`, `watchOS`, `tvOS`, `visionOS`, `Xcode`, etc.) and an `include_beta` toggle to filter out Beta / RC builds if you only want stable releases.
-- **Direct Discord Bot REST API**: Uses your existing Discord Bot Token (`Authorization: Bot <token>`) to post rich embeds directly to a channel without opening a Gateway WebSocket (so it will not conflict if your bot is already running elsewhere). Handles Discord `429` rate limits automatically.
-- **Zero spam on first run**: Seeds existing RSS items into `data/state.json` on first startup without flooding your channel with historical updates.
-- **Retry-safe persistence**: Only marks a release as seen after Discord confirms delivery, using atomic JSON writes.
-- **Manual HTTP endpoints**: Optional HTTP server on `:8888` with `/health` and `/apple-spyder/software-release` (matching the original `apple-spyder` endpoint).
+- **Automatic polling**: Checks Apple's official Developer Releases RSS feed on a configurable interval (default: `10m`) — no external cron required.
+- **Stable macOS by default**: Defaults to watching stable `macOS` releases (`include_beta: false`), with configurable product filters (`iOS`, `iPadOS`, `watchOS`, `tvOS`, `visionOS`, `Xcode`, etc.).
+- **macOS Keychain secret storage**: Reference secrets as `keychain:<service>` (or `keychain:<service>/<account>`) in `config.json` or env vars instead of storing plaintext tokens on disk.
+- **Direct Discord Bot REST API**: Posts rich embeds directly via `POST /api/v10/channels/{channel_id}/messages` without opening a Gateway WebSocket. Handles `429` rate limits and `@here` / role mentions (`allowed_mentions`).
+- **Wrike API v4 task creation**: Automatically creates a structured HTML task with scope, target macOS version, action steps, configurable employee/MacBook checklist table, and working-day schedule.
+- **Zero spam & partial-retry safety**: Seeds existing RSS items on first run (`data/state.json`), and tracks partial target delivery so if Discord fails after Wrike succeeds (or vice versa), retries never duplicate Wrike tasks or `@here` pings.
+- **Manual HTTP endpoints**: Optional HTTP server on `:8888` with `/health` and `/apple-spyder/software-release`.
 - **Zero third-party dependencies**: Built purely on the Go standard library.
 
 ## Quick Start
 
-### 1. Prepare Discord Bot credentials
+### 1. Store tokens in macOS Keychain (recommended on macOS)
 
-Make sure your Discord Bot is invited to your server and has the **View Channel**, **Send Messages**, **Embed Links**, and **Mention `@everyone`, `@here`, and All Roles** permissions in your target channel.
+```bash
+security add-generic-password -U -a apple-spyder -s apple-spyder-discord-bot -T /usr/bin/security -w
+security add-generic-password -U -a apple-spyder -s apple-spyder-wrike -T /usr/bin/security -w
+```
 
-Copy either the JSON config or `.env` template:
+Then reference them in `config.json`:
+- `"bot_token": "keychain:apple-spyder-discord-bot"`
+- `"token": "keychain:apple-spyder-wrike"`
+
+*(On headless macOS servers over SSH, make sure `login.keychain-db` is unlocked with `security unlock-keychain ~/Library/Keychains/login.keychain-db` and auto-lock disabled via `security set-keychain-settings ~/Library/Keychains/login.keychain-db`.)*
+
+### 2. Configure Discord & Wrike
 
 ```bash
 cp config.example.json config.json
 ```
 
-Edit `config.json` and fill in:
-- `discord.bot_token`: Your Discord Bot token from the Discord Developer Portal.
-- `discord.channel_id`: The target Discord channel ID (enable Developer Mode in Discord -> right-click channel -> Copy Channel ID).
-- `include_beta`: Defaults to `false` (stable macOS releases only; set to `true` to include Beta and RC updates).
-- `discord.mention`: Defaults to `"@here A new macOS update is available — please update your Mac!"` (set to `""` to disable pings).
+Make sure your Discord Bot has **View Channel**, **Send Messages**, **Embed Links**, and **Mention `@everyone`, `@here`, and All Roles** permissions in your target channel.
 
-### 2. Test your Discord Bot connection
-
+To discover your Wrike folder IDs (works even while `wrike.enabled` is `false`):
 ```bash
-go run ./cmd/apple-spyder -test-discord
+./apple-spyder -wrike-folders
 ```
 
-To preview a real macOS release embed from Apple's live RSS feed right now:
-
+To inspect an existing Wrike task (e.g. to copy its `parentIds` folder ID or `responsibleIds`):
 ```bash
-go run ./cmd/apple-spyder -notify-latest
+./apple-spyder -wrike-task 4611079484
 ```
 
-### 3. Run the monitor
+### 3. Test before running
+
+```bash
+# Test Discord Bot connection
+./apple-spyder -test-discord
+
+# Test Wrike task creation only (does NOT ping Discord)
+./apple-spyder -test-wrike
+
+# Test full end-to-end (Wrike + Discord with Wrike task link)
+./apple-spyder -notify-latest
+```
+
+### 4. Run the monitor
 
 ```bash
 go build -o apple-spyder ./cmd/apple-spyder
-./apple-spyder
-```
-
-Or run using environment variables only (no `config.json` required):
-
-```bash
-DISCORD_BOT_TOKEN="your-bot-token" \
-DISCORD_CHANNEL_ID="123456789012345678" \
-APPLE_PRODUCTS="macOS" \
-APPLE_INCLUDE_BETA="false" \
-POLL_INTERVAL="10m" \
 ./apple-spyder
 ```
 
@@ -64,24 +73,27 @@ POLL_INTERVAL="10m" \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-config` | `config.json` | Path to JSON config file (ignored if missing when using env vars) |
+| `-config` | `config.json` | Path to JSON config file (optional when using env vars) |
 | `-once` | `false` | Run one check cycle and exit |
 | `-test-discord` | `false` | Send a test embed to the configured Discord channel and exit |
-| `-notify-latest` | `false` | Send the latest matching release from Apple's RSS feed to Discord and exit |
+| `-test-wrike` | `false` | Create a test Wrike task using the latest matching release (without Discord) and exit |
+| `-wrike-folders` | `false` | List accessible Wrike folders and IDs and exit |
+| `-wrike-task` | `""` | Inspect a Wrike task by numeric web ID or v4 ID and exit |
+| `-notify-latest` | `false` | Deliver the latest matching release to all enabled targets and exit |
 
 ## HTTP Endpoints
 
-When `http_addr` is set (default `:8888`, set to `""` to disable):
+When `http_addr` is set (default `:8888`, set `""` to disable):
 
 - `GET /` — Service overview
-- `GET /health` — JSON health status (last check time, tracked products, seen count)
+- `GET /health` — JSON health status (last check time, tracked products, active targets, seen count)
 - `GET` or `POST /apple-spyder/software-release` — Trigger an immediate release check
 
 ## Docker Compose
 
 ```bash
 cp .env.example .env
-# Edit .env with your DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID
+# Edit .env with plain tokens (macOS Keychain is macOS-only)
 docker compose up -d --build
 ```
 
