@@ -1,0 +1,18 @@
+{
+  "feed_url": "https://developer.apple.com/news/releases/rss/releases.rss",
+  "products": [
+    "macOS"
+  ],
+  "include_beta": true,
+  "poll_interval": "10m",
+  "state_file": "data/state.json",
+  "seed_on_first_run": true,
+  "http_addr": ":8888",
+  "request_timeout": "15s",
+  "discord": {
+    "enabled": true,
+    "bot_token": "YOUR_DISCORD_BOT_TOKEN",
+    "channel_id": "YOUR_DISCORD_CHANNEL_ID",
+    "mention": ""
+  }
+}

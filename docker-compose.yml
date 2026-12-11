@@ -1,0 +1,13 @@
+services:
+  apple-spyder:
+    build: .
+    container_name: apple-spyder-go
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      STATE_FILE: /app/data/state.json
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "8888:8888"

@@ -1,0 +1,9 @@
+# Compiled binaries
+/apple-spyder
+*.exe
+*.out
+
+# Local secrets & runtime state
+config.json
+.env
+data/
