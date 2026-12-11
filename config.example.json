@@ -13,7 +13,7 @@
     "enabled": true,
     "bot_token": "keychain:apple-spyder-discord-bot",
     "channel_id": "YOUR_DISCORD_CHANNEL_ID",
-    "mention": "@here A new macOS update is available — please update your Mac!"
+    "mention": "@here A new macOS update is available — please update your MacBook and confirm in Wrike!"
   },
   "wrike": {
     "enabled": false,

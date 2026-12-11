@@ -19,7 +19,7 @@ const (
 	DefaultStateFile            = "data/state.json"
 	DefaultHTTPAddr             = ":8888"
 	DefaultDiscordAPIBase       = "https://discord.com/api/v10"
-	DefaultDiscordMention       = "@here A new macOS update is available — please update your Mac!"
+	DefaultDiscordMention       = "@here A new macOS update is available — please update your MacBook and confirm in Wrike!"
 	DefaultWrikeAPIBase         = "https://www.wrike.com/api/v4"
 	DefaultWrikeTitleTemplate   = "[Cybersecurity] Employee MacBook macOS Update Confirmation — {{MonthYear}}"
 	DefaultWrikeImportance      = "Normal"

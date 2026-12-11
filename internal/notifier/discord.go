@@ -110,12 +110,12 @@ func (d *DiscordClient) SendTestMessage(ctx context.Context) error {
 	payload := discordMessagePayload{
 		Embeds: []discordEmbed{
 			{
-				Title:       "Apple Spyder (Go) Connected",
-				Description: "Your Discord bot is configured and ready to send macOS release notifications to this channel.",
+				Title:       "Cyra Connected",
+				Description: "Cyra is configured and ready to send macOS update notices to this channel.",
 				Color:       colorInfo,
 				Timestamp:   time.Now().UTC().Format(time.RFC3339),
 				Footer: &discordEmbedFooter{
-					Text: "Apple Spyder (Go) • Test Notification",
+					Text: "Cyra • Test Notification",
 				},
 			},
 		},
@@ -153,10 +153,15 @@ func (d *DiscordClient) buildReleasePayload(rel feed.Release) discordMessagePayl
 		})
 	}
 
-	var links []string
 	if rel.WrikeTaskURL != "" {
-		links = append(links, fmt.Sprintf("[Wrike Task](%s)", rel.WrikeTaskURL))
+		fields = append(fields, discordEmbedField{
+			Name:   "Wrike Confirmation Task",
+			Value:  fmt.Sprintf("[Open Wrike Task](%s)", rel.WrikeTaskURL),
+			Inline: false,
+		})
 	}
+
+	var links []string
 	if rel.Link != "" {
 		links = append(links, fmt.Sprintf("[Release Page](%s)", rel.Link))
 	}
@@ -168,31 +173,45 @@ func (d *DiscordClient) buildReleasePayload(rel feed.Release) discordMessagePayl
 	}
 	if len(links) > 0 {
 		fields = append(fields, discordEmbedField{
-			Name:   "Links",
+			Name:   "Apple References",
 			Value:  strings.Join(links, " • "),
 			Inline: false,
 		})
 	}
 
+	description := fmt.Sprintf("A new **%s** update is available. Please update your MacBook.", productName)
+	if rel.WrikeTaskURL != "" {
+		description = fmt.Sprintf("A new **%s** update is available. Please update your MacBook and complete the Wrike confirmation task.", productName)
+	}
+
 	embed := discordEmbed{
 		Title:       fmt.Sprintf("%s %s", emoji, rel.Title),
-		Description: fmt.Sprintf("A new **%s** update has been published on Apple Developer Releases.", productName),
+		Description: description,
 		URL:         rel.Link,
 		Color:       color,
 		Fields:      fields,
 		Footer: &discordEmbedFooter{
-			Text: "Apple Spyder (Go) • Apple Developer Releases",
+			Text: "Cyra • macOS Update Notice",
 		},
 	}
 	if !rel.PublishedAt.IsZero() {
 		embed.Timestamp = rel.PublishedAt.UTC().Format(time.RFC3339)
 	}
 
+	content := d.mention
+	if rel.WrikeTaskURL != "" {
+		if content != "" {
+			content = content + "\nWrike Task: " + rel.WrikeTaskURL
+		} else {
+			content = "Wrike Task: " + rel.WrikeTaskURL
+		}
+	}
+
 	payload := discordMessagePayload{
-		Content: d.mention,
+		Content: content,
 		Embeds:  []discordEmbed{embed},
 	}
-	if d.mention != "" {
+	if content != "" {
 		payload.AllowedMentions = &discordAllowedMentions{
 			Parse: []string{"everyone", "roles", "users"},
 		}
@@ -215,7 +234,7 @@ func (d *DiscordClient) postMessage(ctx context.Context, payload discordMessageP
 		}
 		req.Header.Set("Authorization", "Bot "+d.botToken)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "AppleSpyderGo (https://github.com/vesper-daemon/apple-spyder-go, 1.0)")
+		req.Header.Set("User-Agent", "Cyra (https://github.com/vesper-daemon/apple-spyder-go, 1.0)")
 
 		resp, err := d.httpClient.Do(req)
 		if err != nil {

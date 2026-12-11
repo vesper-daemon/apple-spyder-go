@@ -81,8 +81,9 @@ func TestDiscordSendReleaseAndRateLimitRetry(t *testing.T) {
 	if receivedPath != "/api/v10/channels/11223344/messages" {
 		t.Errorf("unexpected endpoint path: %q", receivedPath)
 	}
-	if receivedPayload.Content != "@here Please update!" {
-		t.Errorf("expected mention content, got %q", receivedPayload.Content)
+	wantContent := "@here Please update!\nWrike Task: https://www.wrike.com/open.htm?id=999999"
+	if receivedPayload.Content != wantContent {
+		t.Errorf("expected content %q, got %q", wantContent, receivedPayload.Content)
 	}
 	if receivedPayload.AllowedMentions == nil || len(receivedPayload.AllowedMentions.Parse) == 0 {
 		t.Errorf("expected allowed_mentions to be populated when mention is set")
@@ -92,5 +93,8 @@ func TestDiscordSendReleaseAndRateLimitRetry(t *testing.T) {
 	}
 	if receivedPayload.Embeds[0].Color != colorStable {
 		t.Errorf("expected stable green color %#x, got %#x", colorStable, receivedPayload.Embeds[0].Color)
+	}
+	if receivedPayload.Embeds[0].Footer == nil || receivedPayload.Embeds[0].Footer.Text != "Cyra • macOS Update Notice" {
+		t.Errorf("expected Cyra footer, got %+v", receivedPayload.Embeds[0].Footer)
 	}
 }
