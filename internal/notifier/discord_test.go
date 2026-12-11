@@ -54,7 +54,7 @@ func TestDiscordSendReleaseAndRateLimitRetry(t *testing.T) {
 		}),
 	}
 
-	client := NewDiscordClient(httpClient, "https://discord.example/api/v10", "Bot secret-token", "11223344", "<@&987>")
+	client := NewDiscordClient(httpClient, "https://discord.example/api/v10", "Bot secret-token", "11223344", "@here Please update!")
 	rel := feed.Release{
 		GUID:            "guid-1",
 		Title:           "macOS 27.3 (26C65)",
@@ -79,8 +79,11 @@ func TestDiscordSendReleaseAndRateLimitRetry(t *testing.T) {
 	if receivedPath != "/api/v10/channels/11223344/messages" {
 		t.Errorf("unexpected endpoint path: %q", receivedPath)
 	}
-	if receivedPayload.Content != "<@&987>" {
+	if receivedPayload.Content != "@here Please update!" {
 		t.Errorf("expected mention content, got %q", receivedPayload.Content)
+	}
+	if receivedPayload.AllowedMentions == nil || len(receivedPayload.AllowedMentions.Parse) == 0 {
+		t.Errorf("expected allowed_mentions to be populated when mention is set")
 	}
 	if len(receivedPayload.Embeds) != 1 {
 		t.Fatalf("expected 1 embed, got %d", len(receivedPayload.Embeds))

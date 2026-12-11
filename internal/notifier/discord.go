@@ -38,8 +38,13 @@ type DiscordClient struct {
 }
 
 type discordMessagePayload struct {
-	Content string         `json:"content,omitempty"`
-	Embeds  []discordEmbed `json:"embeds,omitempty"`
+	Content         string                  `json:"content,omitempty"`
+	Embeds          []discordEmbed          `json:"embeds,omitempty"`
+	AllowedMentions *discordAllowedMentions `json:"allowed_mentions,omitempty"`
+}
+
+type discordAllowedMentions struct {
+	Parse []string `json:"parse"`
 }
 
 type discordEmbed struct {
@@ -176,10 +181,16 @@ func (d *DiscordClient) buildReleasePayload(rel feed.Release) discordMessagePayl
 		embed.Timestamp = rel.PublishedAt.UTC().Format(time.RFC3339)
 	}
 
-	return discordMessagePayload{
+	payload := discordMessagePayload{
 		Content: d.mention,
 		Embeds:  []discordEmbed{embed},
 	}
+	if d.mention != "" {
+		payload.AllowedMentions = &discordAllowedMentions{
+			Parse: []string{"everyone", "roles", "users"},
+		}
+	}
+	return payload
 }
 
 func (d *DiscordClient) postMessage(ctx context.Context, payload discordMessagePayload) error {

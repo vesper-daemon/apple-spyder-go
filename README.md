@@ -16,7 +16,7 @@ A lightweight, zero-dependency Go rewrite inspired by [Hackl0us/apple-spyder](ht
 
 ### 1. Prepare Discord Bot credentials
 
-Make sure your Discord Bot is invited to your server and has the **View Channel**, **Send Messages**, and **Embed Links** permissions in your target channel.
+Make sure your Discord Bot is invited to your server and has the **View Channel**, **Send Messages**, **Embed Links**, and **Mention `@everyone`, `@here`, and All Roles** permissions in your target channel.
 
 Copy either the JSON config or `.env` template:
 
@@ -27,8 +27,8 @@ cp config.example.json config.json
 Edit `config.json` and fill in:
 - `discord.bot_token`: Your Discord Bot token from the Discord Developer Portal.
 - `discord.channel_id`: The target Discord channel ID (enable Developer Mode in Discord -> right-click channel -> Copy Channel ID).
-- `include_beta`: Set to `false` if you only want stable macOS releases (leave `true` to include Beta and RC updates).
-- `discord.mention` *(optional)*: e.g. `"<@&ROLE_ID>"` or `"@here"` to ping a role when an update arrives.
+- `include_beta`: Defaults to `false` (stable macOS releases only; set to `true` to include Beta and RC updates).
+- `discord.mention`: Defaults to `"@here A new macOS update is available — please update your Mac!"` (set to `""` to disable pings).
 
 ### 2. Test your Discord Bot connection
 
@@ -55,7 +55,7 @@ Or run using environment variables only (no `config.json` required):
 DISCORD_BOT_TOKEN="your-bot-token" \
 DISCORD_CHANNEL_ID="123456789012345678" \
 APPLE_PRODUCTS="macOS" \
-APPLE_INCLUDE_BETA="true" \
+APPLE_INCLUDE_BETA="false" \
 POLL_INTERVAL="10m" \
 ./apple-spyder
 ```

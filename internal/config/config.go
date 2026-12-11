@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	DefaultFeedURL         = "https://developer.apple.com/news/releases/rss/releases.rss"
-	DefaultPollInterval    = 10 * time.Minute
-	DefaultStateFile       = "data/state.json"
-	DefaultHTTPAddr        = ":8888"
-	DefaultDiscordAPIBase  = "https://discord.com/api/v10"
-	DefaultRequestTimeout  = 15 * time.Second
+	DefaultFeedURL        = "https://developer.apple.com/news/releases/rss/releases.rss"
+	DefaultPollInterval   = 10 * time.Minute
+	DefaultStateFile      = "data/state.json"
+	DefaultHTTPAddr       = ":8888"
+	DefaultDiscordAPIBase = "https://discord.com/api/v10"
+	DefaultDiscordMention = "@here A new macOS update is available — please update your Mac!"
+	DefaultRequestTimeout = 15 * time.Second
 )
 
 // Config holds all runtime settings for apple-spyder-go.
@@ -44,12 +45,12 @@ type Discord struct {
 	APIBase   string `json:"api_base,omitempty"`
 }
 
-// Default returns a Config initialized with sensible defaults focused on macOS releases.
+// Default returns a Config initialized with sensible defaults focused on stable macOS releases.
 func Default() *Config {
 	return &Config{
 		FeedURL:        DefaultFeedURL,
 		Products:       []string{"macOS"},
-		IncludeBeta:    true,
+		IncludeBeta:    false,
 		PollInterval:   DefaultPollInterval.String(),
 		StateFile:      DefaultStateFile,
 		SeedOnFirstRun: true,
@@ -57,6 +58,7 @@ func Default() *Config {
 		RequestTimeout: DefaultRequestTimeout.String(),
 		Discord: Discord{
 			Enabled: true,
+			Mention: DefaultDiscordMention,
 			APIBase: DefaultDiscordAPIBase,
 		},
 	}
