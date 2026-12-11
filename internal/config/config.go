@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,29 +9,37 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vesper-daemon/apple-spyder-go/internal/secret"
 )
 
 const (
-	DefaultFeedURL        = "https://developer.apple.com/news/releases/rss/releases.rss"
-	DefaultPollInterval   = 10 * time.Minute
-	DefaultStateFile      = "data/state.json"
-	DefaultHTTPAddr       = ":8888"
-	DefaultDiscordAPIBase = "https://discord.com/api/v10"
-	DefaultDiscordMention = "@here A new macOS update is available — please update your Mac!"
-	DefaultRequestTimeout = 15 * time.Second
+	DefaultFeedURL              = "https://developer.apple.com/news/releases/rss/releases.rss"
+	DefaultPollInterval         = 10 * time.Minute
+	DefaultStateFile            = "data/state.json"
+	DefaultHTTPAddr             = ":8888"
+	DefaultDiscordAPIBase       = "https://discord.com/api/v10"
+	DefaultDiscordMention       = "@here A new macOS update is available — please update your Mac!"
+	DefaultWrikeAPIBase         = "https://www.wrike.com/api/v4"
+	DefaultWrikeTitleTemplate   = "[Cybersecurity] Employee MacBook macOS Update Confirmation — {{MonthYear}}"
+	DefaultWrikeImportance      = "Normal"
+	DefaultWrikeStatus          = "Active"
+	DefaultWrikeDueBusinessDays = 3
+	DefaultRequestTimeout       = 15 * time.Second
 )
 
 // Config holds all runtime settings for apple-spyder-go.
 type Config struct {
-	FeedURL         string   `json:"feed_url"`
-	Products        []string `json:"products"`
-	IncludeBeta     bool     `json:"include_beta"`
-	PollInterval    string   `json:"poll_interval"`
-	StateFile       string   `json:"state_file"`
-	SeedOnFirstRun  bool     `json:"seed_on_first_run"`
-	HTTPAddr        string   `json:"http_addr"`
-	RequestTimeout  string   `json:"request_timeout"`
-	Discord         Discord  `json:"discord"`
+	FeedURL        string   `json:"feed_url"`
+	Products       []string `json:"products"`
+	IncludeBeta    bool     `json:"include_beta"`
+	PollInterval   string   `json:"poll_interval"`
+	StateFile      string   `json:"state_file"`
+	SeedOnFirstRun bool     `json:"seed_on_first_run"`
+	HTTPAddr       string   `json:"http_addr"`
+	RequestTimeout string   `json:"request_timeout"`
+	Discord        Discord  `json:"discord"`
+	Wrike          Wrike    `json:"wrike"`
 
 	pollDuration    time.Duration
 	timeoutDuration time.Duration
@@ -43,6 +52,27 @@ type Discord struct {
 	ChannelID string `json:"channel_id"`
 	Mention   string `json:"mention"`
 	APIBase   string `json:"api_base,omitempty"`
+}
+
+// Wrike holds Wrike API v4 task creation settings.
+type Wrike struct {
+	Enabled         bool            `json:"enabled"`
+	Token           string          `json:"token"`
+	APIBase         string          `json:"api_base,omitempty"`
+	FolderID        string          `json:"folder_id"`
+	TitleTemplate   string          `json:"title_template,omitempty"`
+	Importance      string          `json:"importance,omitempty"`
+	Status          string          `json:"status,omitempty"`
+	CustomStatus    string          `json:"custom_status,omitempty"`
+	DueBusinessDays int             `json:"due_business_days,omitempty"`
+	Responsibles    []string        `json:"responsibles,omitempty"`
+	Employees       []WrikeEmployee `json:"employees,omitempty"`
+}
+
+// WrikeEmployee represents one employee row in the macOS update confirmation table.
+type WrikeEmployee struct {
+	Name   string   `json:"name"`
+	Models []string `json:"models"`
 }
 
 // Default returns a Config initialized with sensible defaults focused on stable macOS releases.
@@ -61,11 +91,19 @@ func Default() *Config {
 			Mention: DefaultDiscordMention,
 			APIBase: DefaultDiscordAPIBase,
 		},
+		Wrike: Wrike{
+			Enabled:         false,
+			APIBase:         DefaultWrikeAPIBase,
+			TitleTemplate:   DefaultWrikeTitleTemplate,
+			Importance:      DefaultWrikeImportance,
+			Status:          DefaultWrikeStatus,
+			DueBusinessDays: DefaultWrikeDueBusinessDays,
+		},
 	}
 }
 
 // Load reads configuration from a JSON file (if path is non-empty and exists)
-// and applies environment variable overrides.
+// and applies environment variable overrides. Call ResolveSecrets before making API calls.
 func Load(path string) (*Config, error) {
 	cfg := Default()
 
@@ -91,19 +129,43 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
+// ResolveSecrets resolves any keychain:... references for enabled integrations.
+func (c *Config) ResolveSecrets(ctx context.Context) error {
+	if c.Discord.Enabled {
+		tok, err := secret.Resolve(ctx, c.Discord.BotToken)
+		if err != nil {
+			return fmt.Errorf("resolve discord.bot_token: %w", err)
+		}
+		c.Discord.BotToken = tok
+	}
+	if c.Wrike.Enabled {
+		tok, err := secret.Resolve(ctx, c.Wrike.Token)
+		if err != nil {
+			return fmt.Errorf("resolve wrike.token: %w", err)
+		}
+		c.Wrike.Token = tok
+	}
+	return nil
+}
+
+// ResolveWrikeToken resolves wrike.token even when wrike.enabled is false (for CLI discovery flags).
+func (c *Config) ResolveWrikeToken(ctx context.Context) (string, error) {
+	if strings.TrimSpace(c.Wrike.Token) == "" {
+		return "", errors.New("wrike.token (or WRIKE_TOKEN) is empty")
+	}
+	tok, err := secret.Resolve(ctx, c.Wrike.Token)
+	if err != nil {
+		return "", fmt.Errorf("resolve wrike.token: %w", err)
+	}
+	return tok, nil
+}
+
 func applyEnv(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("APPLE_FEED_URL")); v != "" {
 		cfg.FeedURL = v
 	}
 	if v := strings.TrimSpace(os.Getenv("APPLE_PRODUCTS")); v != "" {
-		parts := strings.Split(v, ",")
-		products := make([]string, 0, len(parts))
-		for _, p := range parts {
-			if s := strings.TrimSpace(p); s != "" {
-				products = append(products, s)
-			}
-		}
-		if len(products) > 0 {
+		if products := splitCSV(v); len(products) > 0 {
 			cfg.Products = products
 		}
 	}
@@ -125,6 +187,8 @@ func applyEnv(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("REQUEST_TIMEOUT")); v != "" {
 		cfg.RequestTimeout = v
 	}
+
+	// Discord overrides
 	if v, ok := parseEnvBool("DISCORD_ENABLED"); ok {
 		cfg.Discord.Enabled = v
 	}
@@ -140,6 +204,51 @@ func applyEnv(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("DISCORD_API_BASE")); v != "" {
 		cfg.Discord.APIBase = v
 	}
+
+	// Wrike overrides
+	if v, ok := parseEnvBool("WRIKE_ENABLED"); ok {
+		cfg.Wrike.Enabled = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_TOKEN")); v != "" {
+		cfg.Wrike.Token = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_API_BASE")); v != "" {
+		cfg.Wrike.APIBase = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_FOLDER_ID")); v != "" {
+		cfg.Wrike.FolderID = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_TITLE_TEMPLATE")); v != "" {
+		cfg.Wrike.TitleTemplate = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_IMPORTANCE")); v != "" {
+		cfg.Wrike.Importance = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_STATUS")); v != "" {
+		cfg.Wrike.Status = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_CUSTOM_STATUS")); v != "" {
+		cfg.Wrike.CustomStatus = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_DUE_BUSINESS_DAYS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			cfg.Wrike.DueBusinessDays = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("WRIKE_RESPONSIBLES")); v != "" {
+		cfg.Wrike.Responsibles = splitCSV(v)
+	}
+}
+
+func splitCSV(v string) []string {
+	parts := strings.Split(v, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func parseEnvBool(key string) (bool, bool) {
@@ -198,6 +307,29 @@ func (c *Config) Validate() error {
 		}
 		if strings.TrimSpace(c.Discord.ChannelID) == "" {
 			return errors.New("discord.channel_id (or DISCORD_CHANNEL_ID) is required when discord.enabled is true")
+		}
+	}
+
+	if c.Wrike.APIBase == "" {
+		c.Wrike.APIBase = DefaultWrikeAPIBase
+	}
+	c.Wrike.APIBase = strings.TrimRight(c.Wrike.APIBase, "/")
+	if c.Wrike.TitleTemplate == "" {
+		c.Wrike.TitleTemplate = DefaultWrikeTitleTemplate
+	}
+	if c.Wrike.Importance == "" {
+		c.Wrike.Importance = DefaultWrikeImportance
+	}
+	if c.Wrike.Status == "" {
+		c.Wrike.Status = DefaultWrikeStatus
+	}
+
+	if c.Wrike.Enabled {
+		if strings.TrimSpace(c.Wrike.Token) == "" {
+			return errors.New("wrike.token (or WRIKE_TOKEN) is required when wrike.enabled is true")
+		}
+		if strings.TrimSpace(c.Wrike.FolderID) == "" {
+			return errors.New("wrike.folder_id (or WRIKE_FOLDER_ID) is required when wrike.enabled is true")
 		}
 	}
 

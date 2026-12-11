@@ -14,9 +14,10 @@ import (
 const appleDeveloperBaseURL = "https://developer.apple.com"
 
 var (
-	betaPattern         = regexp.MustCompile(`\b(?i:RC|Release Candidate|beta)\b`)
-	buildNumberPattern  = regexp.MustCompile(`\(([0-9A-Za-z]+)\)\s*$`)
-	anchorHrefPattern   = regexp.MustCompile(`(?i)<a\s+[^>]*href=["']?([^"'\s>]+)["']?[^>]*>(.*?)</a>`)
+	betaPattern        = regexp.MustCompile(`\b(?i:RC|Release Candidate|beta)\b`)
+	buildNumberPattern = regexp.MustCompile(`\(([0-9A-Za-z]+)\)\s*$`)
+	versionPattern     = regexp.MustCompile(`\b(\d+(?:\.\d+)+)\b`)
+	anchorHrefPattern  = regexp.MustCompile(`(?i)<a\s+[^>]*href=["']?([^"'\s>]+)["']?[^>]*>(.*?)</a>`)
 	tzOffsets           = map[string]string{
 		"PST": "-0800",
 		"PDT": "-0700",
@@ -36,11 +37,13 @@ type Release struct {
 	GUID            string    `json:"guid"`
 	Title           string    `json:"title"`
 	Product         string    `json:"product"`
+	Version         string    `json:"version,omitempty"`
 	Build           string    `json:"build,omitempty"`
 	IsBeta          bool      `json:"is_beta"`
 	Link            string    `json:"link"`
 	ReleaseNotesURL string    `json:"release_notes_url,omitempty"`
 	DownloadsURL    string    `json:"downloads_url,omitempty"`
+	WrikeTaskURL    string    `json:"wrike_task_url,omitempty"`
 	PublishedAt     time.Time `json:"published_at"`
 	RawPubDate      string    `json:"raw_pub_date"`
 }
@@ -148,6 +151,7 @@ func Parse(r io.Reader) (*FeedResult, error) {
 		rel := Release{
 			GUID:            guid,
 			Title:           title,
+			Version:         ExtractVersion(title),
 			Build:           extractBuild(title),
 			IsBeta:          IsBetaTitle(title),
 			Link:            link,
@@ -185,6 +189,15 @@ func IsBetaTitle(title string) bool {
 
 func extractBuild(title string) string {
 	matches := buildNumberPattern.FindStringSubmatch(strings.TrimSpace(title))
+	if len(matches) == 2 {
+		return matches[1]
+	}
+	return ""
+}
+
+// ExtractVersion extracts a dotted version number (e.g. "27.2.1" or "15.4") from a release title.
+func ExtractVersion(title string) string {
+	matches := versionPattern.FindStringSubmatch(strings.TrimSpace(title))
 	if len(matches) == 2 {
 		return matches[1]
 	}

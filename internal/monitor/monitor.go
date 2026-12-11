@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -29,30 +30,29 @@ type CheckReport struct {
 }
 
 // Monitor polls Apple Developer Releases, filters matching products, deduplicates
-// against persistent state, and pushes new updates to Discord.
+// against persistent state, and delivers new updates to all configured targets.
 type Monitor struct {
-	mu       sync.Mutex
-	cfg      *config.Config
-	fetcher  FeedFetcher
-	store    *store.Store
-	notifier notifier.Notifier
-	logger   *slog.Logger
+	mu      sync.Mutex
+	cfg     *config.Config
+	fetcher FeedFetcher
+	store   *store.Store
+	targets []notifier.Target
+	logger  *slog.Logger
 }
 
-// New creates a Monitor with all dependencies injected.
-func New(cfg *config.Config, fetcher FeedFetcher, st *store.Store, n notifier.Notifier, logger *slog.Logger) *Monitor {
+// New creates a Monitor with one or more delivery targets (e.g. Wrike, Discord).
+// Targets are executed in slice order, so placing Wrike before Discord lets Discord
+// include the created Wrike task permalink in its embed.
+func New(cfg *config.Config, fetcher FeedFetcher, st *store.Store, targets []notifier.Target, logger *slog.Logger) *Monitor {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if n == nil {
-		n = notifier.NoopNotifier{}
-	}
 	return &Monitor{
-		cfg:      cfg,
-		fetcher:  fetcher,
-		store:    st,
-		notifier: n,
-		logger:   logger,
+		cfg:     cfg,
+		fetcher: fetcher,
+		store:   st,
+		targets: targets,
+		logger:  logger,
 	}
 }
 
@@ -74,7 +74,7 @@ func (m *Monitor) CheckOnce(ctx context.Context) (*CheckReport, error) {
 		TotalItems: len(res.Releases),
 	}
 
-	// On first run, optionally seed existing entries so the channel isn't spammed with history.
+	// On first run, optionally seed existing entries so channels/Wrike aren't spammed with history.
 	if !m.store.IsInitialized() && m.cfg.SeedOnFirstRun {
 		var latestMatched *feed.Release
 		for _, rel := range res.Releases {
@@ -120,7 +120,6 @@ func (m *Monitor) CheckOnce(ctx context.Context) (*CheckReport, error) {
 		}
 		prod, ok := feed.MatchProduct(rel.Title, m.cfg.Products)
 		if !ok {
-			// Record unrelated items so we don't re-evaluate them later.
 			m.store.MarkSeen(rel.GUID, rel.Title, rel.PublishedAt)
 			continue
 		}
@@ -129,55 +128,72 @@ func (m *Monitor) CheckOnce(ctx context.Context) (*CheckReport, error) {
 			continue
 		}
 		rel.Product = prod
+		if savedWrikeURL := m.store.PartialWrikeURL(rel.GUID); savedWrikeURL != "" {
+			rel.WrikeTaskURL = savedWrikeURL
+		}
 		pending = append(pending, rel)
 	}
 
 	report.MatchedItems = len(pending)
 
-	// RSS feeds are newest-first; reverse so Discord receives chronological order (oldest -> newest).
+	// RSS feeds are newest-first; reverse so targets receive chronological order (oldest -> newest).
 	slices.Reverse(pending)
 
-	var notifyErr error
-	for _, rel := range pending {
+	var errs []error
+	for i := range pending {
+		rel := &pending[i]
 		m.logger.Info("new Apple release detected",
 			"product", rel.Product,
 			"title", rel.Title,
+			"version", rel.Version,
 			"beta", rel.IsBeta,
 			"published_at", rel.PublishedAt,
 		)
-		if err := m.notifier.SendRelease(ctx, rel); err != nil {
-			notifyErr = fmt.Errorf("notify %q: %w", rel.Title, err)
-			m.logger.Error("failed to send notification; will retry on next poll",
+
+		allSucceeded := true
+		for _, target := range m.targets {
+			if m.store.HasDeliveredTarget(rel.GUID, target.Name()) {
+				continue
+			}
+			if err := target.SendRelease(ctx, rel); err != nil {
+				allSucceeded = false
+				errs = append(errs, fmt.Errorf("%s notify %q: %w", target.Name(), rel.Title, err))
+				m.logger.Error("target delivery failed; will retry on next poll",
+					"target", target.Name(),
+					"title", rel.Title,
+					"error", err,
+				)
+				continue
+			}
+			m.store.MarkTargetDelivered(rel.GUID, target.Name(), rel.WrikeTaskURL)
+			m.logger.Info("delivered release to target",
+				"target", target.Name(),
 				"title", rel.Title,
-				"error", err,
+				"wrike_url", rel.WrikeTaskURL,
 			)
-			// Stop before marking failed item as seen so it is retried next cycle.
-			break
 		}
-		m.store.MarkSeen(rel.GUID, rel.Title, rel.PublishedAt)
-		report.NotifiedItems = append(report.NotifiedItems, rel)
+
+		if allSucceeded {
+			m.store.MarkSeen(rel.GUID, rel.Title, rel.PublishedAt)
+			report.NotifiedItems = append(report.NotifiedItems, *rel)
+		}
 	}
 
 	m.store.MarkInitialized()
 	m.store.UpdateMeta(res.RawBuildDate, now)
 	if err := m.store.Save(); err != nil {
-		return report, fmt.Errorf("save state: %w", err)
+		errs = append(errs, fmt.Errorf("save state: %w", err))
 	}
 
-	return report, notifyErr
+	return report, errors.Join(errs...)
 }
 
-// NotifyLatest fetches the RSS feed and sends the single most recent matching release
-// to Discord regardless of whether it was already seen (handy for testing real embeds).
-func (m *Monitor) NotifyLatest(ctx context.Context) (*feed.Release, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
+// LatestMatchingRelease fetches the RSS feed and returns the most recent release matching config filters.
+func (m *Monitor) LatestMatchingRelease(ctx context.Context) (*feed.Release, error) {
 	res, err := m.fetcher.Fetch(ctx, m.cfg.FeedURL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch rss feed: %w", err)
 	}
-
 	for _, rel := range res.Releases {
 		prod, ok := feed.MatchProduct(rel.Title, m.cfg.Products)
 		if !ok {
@@ -187,23 +203,44 @@ func (m *Monitor) NotifyLatest(ctx context.Context) (*feed.Release, error) {
 			continue
 		}
 		rel.Product = prod
-		if err := m.notifier.SendRelease(ctx, rel); err != nil {
-			return nil, fmt.Errorf("send latest release %q: %w", rel.Title, err)
-		}
 		return &rel, nil
 	}
-
 	return nil, fmt.Errorf("no matching release found in feed for products %v", m.cfg.Products)
+}
+
+// NotifyLatest fetches the RSS feed and delivers the single most recent matching release
+// to all configured targets regardless of whether it was already seen.
+func (m *Monitor) NotifyLatest(ctx context.Context) (*feed.Release, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rel, err := m.LatestMatchingRelease(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var errs []error
+	for _, target := range m.targets {
+		if err := target.SendRelease(ctx, rel); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", target.Name(), err))
+		}
+	}
+	return rel, errors.Join(errs...)
 }
 
 // Status returns a lightweight status snapshot for health checks.
 func (m *Monitor) Status() map[string]any {
 	initialized, lastBuildDate, lastCheckAt, seenCount := m.store.Snapshot()
+	targetNames := make([]string, 0, len(m.targets))
+	for _, t := range m.targets {
+		targetNames = append(targetNames, t.Name())
+	}
 	return map[string]any{
 		"status":          "ok",
 		"initialized":     initialized,
 		"products":        m.cfg.Products,
 		"include_beta":    m.cfg.IncludeBeta,
+		"targets":         targetNames,
 		"poll_interval":   m.cfg.PollDuration().String(),
 		"last_build_date": lastBuildDate,
 		"last_check_at":   lastCheckAt,

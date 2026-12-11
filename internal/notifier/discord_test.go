@@ -55,14 +55,16 @@ func TestDiscordSendReleaseAndRateLimitRetry(t *testing.T) {
 	}
 
 	client := NewDiscordClient(httpClient, "https://discord.example/api/v10", "Bot secret-token", "11223344", "@here Please update!")
-	rel := feed.Release{
+	rel := &feed.Release{
 		GUID:            "guid-1",
 		Title:           "macOS 27.3 (26C65)",
 		Product:         "macOS",
+		Version:         "27.3",
 		Build:           "26C65",
 		IsBeta:          false,
 		Link:            "https://developer.apple.com/news/releases/release-1/",
 		ReleaseNotesURL: "https://developer.apple.com/go/?id=macos-27_3-rn",
+		WrikeTaskURL:    "https://www.wrike.com/open.htm?id=999999",
 		PublishedAt:     time.Date(2026, 12, 10, 18, 0, 0, 0, time.UTC),
 	}
 

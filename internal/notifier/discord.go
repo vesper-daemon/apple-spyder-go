@@ -22,10 +22,11 @@ const (
 	maxRateLimitRetries = 3
 )
 
-// Notifier delivers release notifications to a downstream target.
-type Notifier interface {
-	SendRelease(ctx context.Context, rel feed.Release) error
-	SendTestMessage(ctx context.Context) error
+// Target delivers a release notification to a named downstream service (e.g. "wrike", "discord").
+// Implementations may enrich rel (for example, Wrike populates rel.WrikeTaskURL for downstream targets).
+type Target interface {
+	Name() string
+	SendRelease(ctx context.Context, rel *feed.Release) error
 }
 
 // DiscordClient sends messages to a Discord channel using a Bot token over Discord REST API v10.
@@ -95,9 +96,12 @@ func NewDiscordClient(httpClient *http.Client, apiBase, botToken, channelID, men
 	}
 }
 
+// Name identifies this notifier target.
+func (d *DiscordClient) Name() string { return "discord" }
+
 // SendRelease posts a formatted Apple release embed to the configured Discord channel.
-func (d *DiscordClient) SendRelease(ctx context.Context, rel feed.Release) error {
-	payload := d.buildReleasePayload(rel)
+func (d *DiscordClient) SendRelease(ctx context.Context, rel *feed.Release) error {
+	payload := d.buildReleasePayload(*rel)
 	return d.postMessage(ctx, payload)
 }
 
@@ -150,6 +154,9 @@ func (d *DiscordClient) buildReleasePayload(rel feed.Release) discordMessagePayl
 	}
 
 	var links []string
+	if rel.WrikeTaskURL != "" {
+		links = append(links, fmt.Sprintf("[Wrike Task](%s)", rel.WrikeTaskURL))
+	}
 	if rel.Link != "" {
 		links = append(links, fmt.Sprintf("[Release Page](%s)", rel.Link))
 	}
@@ -253,8 +260,9 @@ func parseRetryAfter(headerVal string, body []byte) time.Duration {
 	return 2 * time.Second
 }
 
-// NoopNotifier discards notifications (useful when Discord notifications are disabled).
+// NoopNotifier discards notifications (useful when all notifiers are disabled).
 type NoopNotifier struct{}
 
-func (NoopNotifier) SendRelease(context.Context, feed.Release) error { return nil }
-func (NoopNotifier) SendTestMessage(context.Context) error           { return nil }
+func (NoopNotifier) Name() string                                  { return "noop" }
+func (NoopNotifier) SendRelease(context.Context, *feed.Release) error { return nil }
+func (NoopNotifier) SendTestMessage(context.Context) error         { return nil }

@@ -50,6 +50,9 @@ func TestParseAppleRSS(t *testing.T) {
 	if first.Title != "macOS 27.3 RC (26C60)" {
 		t.Errorf("unexpected title: %q", first.Title)
 	}
+	if first.Version != "27.3" {
+		t.Errorf("expected version 27.3, got %q", first.Version)
+	}
 	if first.Build != "26C60" {
 		t.Errorf("expected build 26C60, got %q", first.Build)
 	}
