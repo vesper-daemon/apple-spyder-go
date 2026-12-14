@@ -7,6 +7,8 @@
   "poll_interval": "10m",
   "state_file": "data/state.json",
   "seed_on_first_run": true,
+  "cutoff_days": 3,
+  "state_ttl_days": 365,
   "http_addr": ":8888",
   "request_timeout": "15s",
   "discord": {

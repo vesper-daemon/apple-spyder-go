@@ -49,23 +49,27 @@ func TestMonitorSeedThenNotifyNewMacOSOnly(t *testing.T) {
 		t.Fatalf("Open store: %v", err)
 	}
 
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+
 	cfg := config.Default()
 	cfg.Discord.Enabled = false
 	cfg.Products = []string{"macOS"}
 	cfg.IncludeBeta = true
 	cfg.SeedOnFirstRun = true
+	cfg.CutoffDays = 3
 
 	fetcher := &stubFetcher{
 		result: &feed.FeedResult{
 			RawBuildDate: "Mon, 07 Dec 2026 10:00:00 PST",
 			Releases: []feed.Release{
-				{GUID: "old-macos", Title: "macOS 27.2 (26B55)", PublishedAt: time.Now().Add(-24 * time.Hour)},
-				{GUID: "old-ios", Title: "iOS 27.2 (24B55)", PublishedAt: time.Now().Add(-24 * time.Hour)},
+				{GUID: "old-macos", Title: "macOS 27.2 (26B55)", PublishedAt: now.Add(-48 * time.Hour)},
+				{GUID: "old-ios", Title: "iOS 27.2 (24B55)", PublishedAt: now.Add(-48 * time.Hour)},
 			},
 		},
 	}
 	discord := &stubTarget{name: "discord"}
 	mon := New(cfg, fetcher, st, []notifier.Target{discord}, nil)
+	mon.nowFunc = func() time.Time { return now }
 
 	// 1. First run should seed without spamming Discord.
 	rep, err := mon.CheckOnce(context.Background())
@@ -81,12 +85,12 @@ func TestMonitorSeedThenNotifyNewMacOSOnly(t *testing.T) {
 
 	// 2. Second run with new macOS + new iOS releases should notify ONLY macOS (oldest first).
 	fetcher.result = &feed.FeedResult{
-		RawBuildDate: "Thu, 10 Dec 2026 10:00:00 PST",
+		RawBuildDate: "Mon, 14 Dec 2026 10:00:00 PST",
 		Releases: []feed.Release{
-			{GUID: "new-macos-2", Title: "macOS 27.3 (26C65)", IsBeta: false},
-			{GUID: "new-ios", Title: "iOS 27.3 (24C65)", IsBeta: false},
-			{GUID: "new-macos-1", Title: "macOS 27.3 RC (26C60)", IsBeta: true},
-			{GUID: "old-macos", Title: "macOS 27.2 (26B55)", IsBeta: false},
+			{GUID: "new-macos-2", Title: "macOS 27.3 (26C65)", IsBeta: false, PublishedAt: now.Add(-1 * time.Hour)},
+			{GUID: "new-ios", Title: "iOS 27.3 (24C65)", IsBeta: false, PublishedAt: now.Add(-2 * time.Hour)},
+			{GUID: "new-macos-1", Title: "macOS 27.3 RC (26C60)", IsBeta: true, PublishedAt: now.Add(-3 * time.Hour)},
+			{GUID: "old-macos", Title: "macOS 27.2 (26B55)", IsBeta: false, PublishedAt: now.Add(-48 * time.Hour)},
 		},
 	}
 
@@ -111,24 +115,99 @@ func TestMonitorSeedThenNotifyNewMacOSOnly(t *testing.T) {
 	}
 }
 
-func TestMonitorPartialFailureRetriesOnlyFailedTargetWithoutDuplicate(t *testing.T) {
+func TestMonitorUpstreamProtectionsFingerprintSilentUpdateCutoffAndSyncOnly(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "state.json")
 	st, err := store.Open(statePath)
 	if err != nil {
 		t.Fatalf("Open store: %v", err)
 	}
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	st.MarkSeen("guid-existing", "macOS 27.2.1 (26B131)", now.Add(-24*time.Hour))
 	st.MarkInitialized()
 
 	cfg := config.Default()
 	cfg.Discord.Enabled = false
 	cfg.Products = []string{"macOS"}
 	cfg.IncludeBeta = false
+	cfg.CutoffDays = 3
 
 	fetcher := &stubFetcher{
 		result: &feed.FeedResult{
 			Releases: []feed.Release{
-				{GUID: "beta-1", Title: "macOS 27.4 beta 1 (26D1)", IsBeta: true},
-				{GUID: "stable-1", Title: "macOS 27.3.1 (26C70)", Version: "27.3.1", IsBeta: false},
+				// Known GUID whose title was silently edited by Apple -> update silently, never re-notify.
+				{GUID: "guid-existing", Title: "27.2.1 macOS (26B131)", PublishedAt: now.Add(-24 * time.Hour)},
+				// Brand new GUID with identical fingerprint -> duplicate, never notify.
+				{GUID: "guid-renamed", Title: "macOS 27.2.1 (26B131)", PublishedAt: now.Add(-1 * time.Hour)},
+				// Older than 3-day cutoff -> store silently, never notify.
+				{GUID: "guid-stale", Title: "macOS 26.5 (25E100)", PublishedAt: now.Add(-5 * 24 * time.Hour)},
+				// Same version (27.2.1) but DIFFERENT hardware-specific build (26B135) -> MUST notify!
+				{GUID: "guid-hw-build", Title: "macOS 27.2.1 (26B135)", PublishedAt: now.Add(-2 * time.Hour)},
+			},
+		},
+	}
+
+	discord := &stubTarget{name: "discord"}
+	mon := New(cfg, fetcher, st, []notifier.Target{discord}, nil)
+	mon.nowFunc = func() time.Time { return now }
+
+	rep, err := mon.CheckOnce(context.Background())
+	if err != nil {
+		t.Fatalf("CheckOnce failed: %v", err)
+	}
+	if rep.SilentUpdated != 1 {
+		t.Fatalf("expected 1 silent update, got %d", rep.SilentUpdated)
+	}
+	if rep.Duplicates != 1 {
+		t.Fatalf("expected 1 duplicate, got %d", rep.Duplicates)
+	}
+	if rep.SkippedOld != 1 {
+		t.Fatalf("expected 1 old skipped, got %d", rep.SkippedOld)
+	}
+	if len(discord.sent) != 1 || discord.sent[0].GUID != "guid-hw-build" {
+		t.Fatalf("expected only guid-hw-build to notify, got %+v", discord.sent)
+	}
+
+	// SyncOnly mode must store new items silently without notifying.
+	fetcher.result = &feed.FeedResult{
+		Releases: []feed.Release{
+			{GUID: "guid-existing", Title: "27.2.1 macOS (26B131)", PublishedAt: now.Add(-24 * time.Hour)},
+			{GUID: "guid-sync-only", Title: "macOS 27.4 (26D10)", PublishedAt: now.Add(-10 * time.Minute)},
+		},
+	}
+	rep, err = mon.CheckWithOptions(context.Background(), CheckOptions{SyncOnly: true})
+	if err != nil {
+		t.Fatalf("SyncOnly failed: %v", err)
+	}
+	if len(discord.sent) != 1 {
+		t.Fatalf("expected no notification in SyncOnly mode, total sent=%d", len(discord.sent))
+	}
+	if !st.HasSeen("guid-sync-only") {
+		t.Fatal("expected guid-sync-only to be recorded in state")
+	}
+}
+
+func TestMonitorPartialFailureRetriesOnlyFailedTargetWithoutDuplicate(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	st, err := store.Open(statePath)
+	if err != nil {
+		t.Fatalf("Open store: %v", err)
+	}
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	st.MarkSeen("seed-guid", "macOS 27.2 (26B55)", now.Add(-48*time.Hour))
+	st.MarkInitialized()
+
+	cfg := config.Default()
+	cfg.Discord.Enabled = false
+	cfg.Products = []string{"macOS"}
+	cfg.IncludeBeta = false
+	cfg.CutoffDays = 3
+
+	fetcher := &stubFetcher{
+		result: &feed.FeedResult{
+			Releases: []feed.Release{
+				{GUID: "seed-guid", Title: "macOS 27.2 (26B55)", PublishedAt: now.Add(-48 * time.Hour)},
+				{GUID: "beta-1", Title: "macOS 27.4 beta 1 (26D1)", IsBeta: true, PublishedAt: now.Add(-1 * time.Hour)},
+				{GUID: "stable-1", Title: "macOS 27.3.1 (26C70)", Version: "27.3.1", IsBeta: false, PublishedAt: now.Add(-1 * time.Hour)},
 			},
 		},
 	}
@@ -136,6 +215,7 @@ func TestMonitorPartialFailureRetriesOnlyFailedTargetWithoutDuplicate(t *testing
 	wrike := &stubTarget{name: "wrike", setWrikeLink: "https://www.wrike.com/open.htm?id=12345"}
 	discord := &stubTarget{name: "discord", err: errors.New("discord 500")}
 	mon := New(cfg, fetcher, st, []notifier.Target{wrike, discord}, nil)
+	mon.nowFunc = func() time.Time { return now }
 
 	// First attempt: Wrike succeeds, Discord fails.
 	if _, err := mon.CheckOnce(context.Background()); err == nil {

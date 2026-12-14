@@ -25,6 +25,7 @@ func main() {
 	var (
 		configPath   = flag.String("config", "config.json", "path to JSON config file (optional when using env vars)")
 		once         = flag.Bool("once", false, "run a single release check and exit")
+		syncOnly     = flag.Bool("sync-only", false, "sync the RSS feed into state without sending any notifications and exit")
 		testDiscord  = flag.Bool("test-discord", false, "send a test embed to the configured Discord channel and exit")
 		testWrike    = flag.Bool("test-wrike", false, "create a test Wrike task using the latest matching macOS release (without sending Discord) and exit")
 		wrikeFolders = flag.Bool("wrike-folders", false, "list accessible Wrike folders and IDs and exit")
@@ -205,6 +206,21 @@ func main() {
 			)
 		}
 		return true
+	}
+
+	if *syncOnly {
+		report, err := mon.CheckWithOptions(ctx, monitor.CheckOptions{SyncOnly: true})
+		if err != nil {
+			logger.Error("sync-only check failed", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("sync-only completed",
+			"total_items", report.TotalItems,
+			"silent_updated", report.SilentUpdated,
+			"duplicates", report.Duplicates,
+			"pruned_expired", report.PrunedExpired,
+		)
+		return
 	}
 
 	if *once {

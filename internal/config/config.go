@@ -17,6 +17,8 @@ const (
 	DefaultFeedURL              = "https://developer.apple.com/news/releases/rss/releases.rss"
 	DefaultPollInterval         = 10 * time.Minute
 	DefaultStateFile            = "data/state.json"
+	DefaultCutoffDays           = 3
+	DefaultStateTTLDays         = 365
 	DefaultHTTPAddr             = ":8888"
 	DefaultDiscordAPIBase       = "https://discord.com/api/v10"
 	DefaultDiscordMention       = "@here A new macOS update is available — please update your MacBook and confirm in Wrike!"
@@ -36,6 +38,8 @@ type Config struct {
 	PollInterval   string   `json:"poll_interval"`
 	StateFile      string   `json:"state_file"`
 	SeedOnFirstRun bool     `json:"seed_on_first_run"`
+	CutoffDays     int      `json:"cutoff_days"`
+	StateTTLDays   int      `json:"state_ttl_days"`
 	HTTPAddr       string   `json:"http_addr"`
 	RequestTimeout string   `json:"request_timeout"`
 	Discord        Discord  `json:"discord"`
@@ -84,6 +88,8 @@ func Default() *Config {
 		PollInterval:   DefaultPollInterval.String(),
 		StateFile:      DefaultStateFile,
 		SeedOnFirstRun: true,
+		CutoffDays:     DefaultCutoffDays,
+		StateTTLDays:   DefaultStateTTLDays,
 		HTTPAddr:       DefaultHTTPAddr,
 		RequestTimeout: DefaultRequestTimeout.String(),
 		Discord: Discord{
@@ -180,6 +186,16 @@ func applyEnv(cfg *Config) {
 	}
 	if v, ok := parseEnvBool("SEED_ON_FIRST_RUN"); ok {
 		cfg.SeedOnFirstRun = v
+	}
+	if v := strings.TrimSpace(os.Getenv("CUTOFF_DAYS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.CutoffDays = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("STATE_TTL_DAYS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.StateTTLDays = n
+		}
 	}
 	if v, ok := os.LookupEnv("HTTP_ADDR"); ok {
 		cfg.HTTPAddr = strings.TrimSpace(v)

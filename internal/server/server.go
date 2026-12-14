@@ -79,7 +79,8 @@ func (s *Server) handleTriggerCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	report, err := s.monitor.CheckOnce(r.Context())
+	syncOnly := r.URL.Query().Get("sync_only") == "true" || r.URL.Query().Get("sync_only") == "1"
+	report, err := s.monitor.CheckWithOptions(r.Context(), monitor.CheckOptions{SyncOnly: syncOnly})
 	if err != nil {
 		s.logger.Error("manual check failed", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{

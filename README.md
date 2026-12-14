@@ -8,7 +8,8 @@ A lightweight, zero-dependency Go rewrite inspired by [Hackl0us/apple-spyder](ht
 ## Features
 
 - **Automatic polling**: Checks Apple's official Developer Releases RSS feed on a configurable interval (default: `10m`) — no external cron required.
-- **Stable macOS by default**: Defaults to watching stable `macOS` releases (`include_beta: false`), with configurable product filters (`iOS`, `iPadOS`, `watchOS`, `tvOS`, `visionOS`, `Xcode`, etc.).
+- **Stable macOS by default**: Defaults to watching stable `macOS` releases (`include_beta: false`), with field-by-field title parsing supporting varying word orders, re-release tags (`v2`), distinct hardware-specific builds, and all Apple product aliases (`iOS`, `iPadOS`, `watchOS`, `tvOS`, `visionOS`, `Xcode`, `HomeView Software`, `AirPods`).
+- **GUID + Fingerprint deduplication & TTL**: Tracks entries by GUID with a canonical `product|version|stage|rev|build` fingerprint fallback (silently updating known GUIDs if Apple edits a title, never re-notifying on GUID changes), enforces a `cutoff_days` age window (default `3` days), and prunes stale state entries after `state_ttl_days` (default `365` days).
 - **macOS Keychain secret storage**: Reference secrets as `keychain:<service>` (or `keychain:<service>/<account>`) in `config.json` or env vars instead of storing plaintext tokens on disk.
 - **Direct Discord Bot REST API**: Posts rich embeds directly via `POST /api/v10/channels/{channel_id}/messages` without opening a Gateway WebSocket. Handles `429` rate limits and `@here` / role mentions (`allowed_mentions`).
 - **Wrike API v4 task creation**: Automatically creates a structured HTML task with scope, target macOS version, action steps, configurable employee/MacBook checklist table, and working-day schedule.
@@ -75,6 +76,7 @@ go build -o apple-spyder ./cmd/apple-spyder
 |------|---------|-------------|
 | `-config` | `config.json` | Path to JSON config file (optional when using env vars) |
 | `-once` | `false` | Run one check cycle and exit |
+| `-sync-only` | `false` | Sync the RSS feed into state without sending any notifications and exit |
 | `-test-discord` | `false` | Send a test embed to the configured Discord channel and exit |
 | `-test-wrike` | `false` | Create a test Wrike task using the latest matching release (without Discord) and exit |
 | `-wrike-folders` | `false` | List accessible Wrike folders and IDs and exit |
