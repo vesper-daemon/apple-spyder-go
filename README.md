@@ -104,3 +104,9 @@ docker compose up -d --build
 ```bash
 go test -v -race ./...
 ```
+
+## License & Attribution
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for details.
+
+`apple-spyder-go` is a Go rewrite and derivative work inspired by and porting release-detection logic (field-by-field title parsing, product aliases, GUID + fingerprint deduplication, and cutoff/TTL handling) from [Hackl0us/apple-spyder](https://github.com/Hackl0us/apple-spyder) by Jason Zhang (Hackl0us), originally licensed under GPLv3.
