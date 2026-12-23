@@ -70,6 +70,20 @@ go build -o apple-spyder ./cmd/apple-spyder
 ./apple-spyder
 ```
 
+### 5. Run as a macOS LaunchDaemon (`ctl.sh`)
+
+Use the included [ctl.sh](ctl.sh) helper script to install and manage the background LaunchDaemon (starts automatically on boot without requiring GUI login):
+
+```bash
+./ctl.sh install    # Install & start /Library/LaunchDaemons/com.cnr.apple-spyder.plist
+./ctl.sh status     # Check launchd state, PID, and /health
+./ctl.sh restart    # Restart after config or binary updates
+./ctl.sh logs       # Follow live logs
+./ctl.sh check      # Trigger an immediate RSS check
+./ctl.sh sync       # Sync RSS silently without notifying
+./ctl.sh stop       # Stop the service
+```
+
 ## CLI Flags
 
 | Flag | Default | Description |
