@@ -115,12 +115,16 @@ func TestWrikeCreateReleaseTask(t *testing.T) {
 	desc := gotForm.Get("description")
 	for _, substr := range []string{
 		"Upgrade target 27.3",
+		"<tr><td><b>Employee</b></td><td><b>MacBook(s) / model(s)</b></td><td><b>Target macOS</b></td><td><b>Status</b></td></tr>",
 		"<td>Fung</td><td>MacBook Pro M4</td><td>27.3</td>",
-		"<td>Anne</td><td>MacBook Air M4<br/>MacBook Air M2</td><td>27.3<br/>27.3</td>",
+		"<td>Anne</td><td>MacBook Air M4<br />MacBook Air M2</td><td>27.3<br />27.3</td>",
 		"Release Notes",
 	} {
 		if !strings.Contains(desc, substr) {
 			t.Errorf("expected description to contain %q, got:\n%s", substr, desc)
 		}
+	}
+	if strings.Contains(desc, "<thead") || strings.Contains(desc, "<th") {
+		t.Errorf("Wrike description must not contain <thead> or <th> tags")
 	}
 }

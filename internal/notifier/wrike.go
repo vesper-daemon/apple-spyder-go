@@ -265,24 +265,24 @@ func (w *WrikeClient) renderDescription(rel feed.Release) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("<p><b>Scope</b><br/>")
-	b.WriteString("All MacBooks used by the employees listed below for company work, whether company-issued or personally owned. Include devices currently offsite, switched off or disconnected from office Wi-Fi.</p>")
+	b.WriteString("<br /><b>Scope</b><br />")
+	b.WriteString("All MacBooks used by the employees listed below for company work, whether company-issued or personally owned. Include devices currently offsite, switched off or disconnected from office Wi-Fi.<br /><br />")
 
-	b.WriteString("<p><u><b>Upgrade target ")
+	b.WriteString("<b><u>Upgrade target ")
 	b.WriteString(html.EscapeString(version))
-	b.WriteString("</b></u></p>")
+	b.WriteString("</u></b><br /><br />")
 
-	b.WriteString("<p><b>Action</b></p>")
+	b.WriteString("<b>Action</b><br />")
 	b.WriteString("<ol>")
 	b.WriteString("<li>Confirm every MacBook you use for company work. List multiple devices in your own row.</li>")
 	b.WriteString("<li>Record the model of each MacBook.</li>")
 	b.WriteString("<li>Enter <b>Completed</b> only when all your listed MacBooks are updated and checked. If blocked, enter <b>Blocked</b>, with the reason and expected completion date.</li>")
-	b.WriteString("</ol>")
+	b.WriteString("</ol><br />")
 
+	// Wrike's HTML sanitizer strips <thead>/<th>; use <table><tr><td><b>...</b></td></tr>...</table>.
 	if len(w.cfg.Employees) > 0 {
 		b.WriteString("<table>")
-		b.WriteString("<thead><tr><th>Employee</th><th>MacBook(s) / model(s)</th><th>Target macOS</th><th>Status</th></tr></thead>")
-		b.WriteString("<tbody>")
+		b.WriteString("<tr><td><b>Employee</b></td><td><b>MacBook(s) / model(s)</b></td><td><b>Target macOS</b></td><td><b>Status</b></td></tr>")
 		for _, emp := range w.cfg.Employees {
 			models := emp.Models
 			if len(models) == 0 {
@@ -297,32 +297,26 @@ func (w *WrikeClient) renderDescription(rel feed.Release) string {
 			b.WriteString("<tr><td>")
 			b.WriteString(html.EscapeString(emp.Name))
 			b.WriteString("</td><td>")
-			b.WriteString(strings.Join(escapedModels, "<br/>"))
+			b.WriteString(strings.Join(escapedModels, "<br />"))
 			b.WriteString("</td><td>")
-			b.WriteString(strings.Join(targetLines, "<br/>"))
+			b.WriteString(strings.Join(targetLines, "<br />"))
 			b.WriteString("</td><td></td></tr>")
 		}
-		b.WriteString("</tbody></table>")
+		b.WriteString("</table><br /><br />")
 	}
 
-	b.WriteString(`<p><span style="color: #4caf50;"><b>Please attach a screenshot showing your MacBook model and installed macOS version for verification.<br/>`)
-	b.WriteString(`MacBooks without verified update completion by the deadline will have their access to the company's internal network suspended until verification is complete.</b></span></p>`)
+	b.WriteString(`<span style="color: #43A047;"><b>Please attach a screenshot showing your MacBook model and installed macOS version for verification.</b></span><br />`)
+	b.WriteString(`<span style="color: #43A047;"><b>MacBooks without verified update completion by the deadline will have their access to the company&#39;s internal network suspended until verification is complete.</b></span><br /><br />`)
 
-	var refs []string
+	b.WriteString("<b>Reference</b><br />")
 	if rel.Link != "" {
-		refs = append(refs, fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(rel.Link), html.EscapeString(rel.Title)))
+		b.WriteString(fmt.Sprintf(`<a href="%s">%s</a><br />`, html.EscapeString(rel.Link), html.EscapeString(rel.Title)))
 	}
 	if rel.ReleaseNotesURL != "" {
-		refs = append(refs, fmt.Sprintf(`<a href="%s">Release Notes</a>`, html.EscapeString(rel.ReleaseNotesURL)))
+		b.WriteString(fmt.Sprintf(`<a href="%s">Release Notes</a><br />`, html.EscapeString(rel.ReleaseNotesURL)))
 	}
-	if rel.DownloadsURL != "" {
-		refs = append(refs, fmt.Sprintf(`<a href="%s">Downloads</a>`, html.EscapeString(rel.DownloadsURL)))
-	}
-	if len(refs) > 0 {
-		b.WriteString("<p><b>Reference</b><br/>")
-		b.WriteString(strings.Join(refs, " • "))
-		b.WriteString("</p>")
-	}
+	b.WriteString(`<a href="https://support.apple.com/en-us/100100">Apple security releases</a><br />`)
+	b.WriteString(`<a href="https://support.apple.com/en-gu/guide/deployment/depc4c80847a/web">Apple software update policy</a><br />`)
 
 	return b.String()
 }
